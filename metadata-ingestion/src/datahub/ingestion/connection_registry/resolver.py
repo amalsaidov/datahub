@@ -8,7 +8,7 @@ the registry is reported as drift and changes nothing, unless the operator opted
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Dict, Optional, Sequence, Set, Tuple, TypeVar, Union
 
 from datahub.ingestion.api.report import Report
 from datahub.ingestion.connection_registry.namespace import (
@@ -20,6 +20,7 @@ from datahub.ingestion.connection_registry.namespace import (
 from datahub.utilities.lossy_collections import LossyList, LossySet
 
 if TYPE_CHECKING:
+    from datahub.ingestion.api.source import SourceReport
     from datahub.ingestion.graph.client import (
         DataHubGraph,
         PlatformInstanceSnapshot,
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
+
+_Env = TypeVar("_Env", str, Optional[str])
 
 
 @dataclass(frozen=True)
@@ -52,9 +55,11 @@ class Resolution:
     # tables of the disagreeing recipes may resolve to this instance by mistake.
     disputed: Optional[str] = None
 
-    def env_or(self, env: Optional[str], env_is_default: bool) -> Optional[str]:
-        """The claim's env replaces the consumer's only when the consumer's env came
-        from a default: a job that sets DEV on purpose keeps DEV."""
+    def env_or(self, env: _Env, env_is_default: bool) -> Union[_Env, str]:
+        """The env to build the URN with. Every consumer takes the claim's env through
+        here: it replaces the consumer's only when the instance came from a claim and
+        the consumer's env came from a default, so a job that sets DEV on purpose
+        keeps DEV."""
         if self.from_registry and env_is_default and self.env:
             return self.env
         return env
@@ -143,6 +148,7 @@ class PlatformInstanceResolver:
         entries: Dict[Tuple[str, str], RegistryEntry],
         report: PlatformInstanceRegistryReport,
         registry_overrides_config: bool = False,
+        source_report: Optional["SourceReport"] = None,
         conflicted: Optional[Dict[Tuple[str, str], str]] = None,
     ) -> None:
         self._entries = entries
@@ -150,6 +156,9 @@ class PlatformInstanceResolver:
         self._conflicted = conflicted or {}
         self.report = report
         self.registry_overrides_config = registry_overrides_config
+        # Where drift is raised as a warning, so it shows with the run's other
+        # warnings rather than only in the registry counters.
+        self.source_report = source_report
         # Drift is reported once per server, whichever consumer path saw it first.
         self._warned_drift: Set[Tuple[str, str, Optional[str]]] = set()
 
@@ -166,11 +175,12 @@ class PlatformInstanceResolver:
         report: Optional[PlatformInstanceRegistryReport] = None,
         platforms: Optional[Sequence[str]] = None,
         registry_overrides_config: bool = False,
+        source_report: Optional["SourceReport"] = None,
     ) -> "PlatformInstanceResolver":
         report = report or PlatformInstanceRegistryReport()
         if graph is None:
             report.snapshot_error = "no DataHub connection; registry not consulted"
-            return cls({}, report, registry_overrides_config)
+            return cls({}, report, registry_overrides_config, source_report)
         try:
             snapshot = graph.get_platform_instance_snapshot(platforms)
         except Exception as e:
@@ -178,13 +188,15 @@ class PlatformInstanceResolver:
                 f"Could not load the platform instance registry; continuing without it: {e}"
             )
             report.snapshot_error = str(e)
-            return cls({}, report, registry_overrides_config)
+            return cls({}, report, registry_overrides_config, source_report)
         if not isinstance(snapshot, dict):
             report.snapshot_error = (
                 "server does not serve the platform instance registry"
             )
-            return cls({}, report, registry_overrides_config)
-        return cls.from_snapshot(snapshot, report, registry_overrides_config)
+            return cls({}, report, registry_overrides_config, source_report)
+        return cls.from_snapshot(
+            snapshot, report, registry_overrides_config, source_report
+        )
 
     @classmethod
     def from_snapshot(
@@ -192,6 +204,7 @@ class PlatformInstanceResolver:
         snapshot: "PlatformInstanceSnapshot",
         report: Optional[PlatformInstanceRegistryReport] = None,
         registry_overrides_config: bool = False,
+        source_report: Optional["SourceReport"] = None,
     ) -> "PlatformInstanceResolver":
         report = report or PlatformInstanceRegistryReport()
         server_version = snapshot.get("normalizerVersion")
@@ -237,7 +250,9 @@ class PlatformInstanceResolver:
         report.snapshot_loaded = True
         report.snapshot_entries = len(entries)
         report.snapshot_complete = bool(snapshot.get("complete", True))
-        return cls(entries, report, registry_overrides_config, conflicted)
+        return cls(
+            entries, report, registry_overrides_config, source_report, conflicted
+        )
 
     @property
     def has_claims(self) -> bool:
@@ -315,7 +330,22 @@ class PlatformInstanceResolver:
         if seen in self._warned_drift:
             return
         self._warned_drift.add(seen)
-        self.report.drift.append(
+        message = (
             f"{label}: configured instance {configured!r}, "
             f"registry claim {found.instance!r}"
         )
+        self.report.drift.append(message)
+        if self.source_report is not None:
+            self.source_report.warning(
+                title="Platform instance drift",
+                message=(
+                    "A connection this recipe maps to a platform instance is claimed "
+                    "for a different one in DataHub's platform instance registry. "
+                    + (
+                        "The registry claim is used (registry_overrides_config)."
+                        if self.registry_overrides_config
+                        else "The recipe's mapping is used."
+                    )
+                ),
+                context=message,
+            )
