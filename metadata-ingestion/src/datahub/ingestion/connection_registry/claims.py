@@ -922,6 +922,13 @@ def _claim_one(
         conflicted.clear()
         unchanged = False
         as_conflict = False
+        if existing is not None and existing.aliasOf:
+            # The server refuses this too: only a manual claim replaces an alias.
+            rejected.append(
+                f"{claim.key.namespace}: it was made an alias of "
+                f"{existing.aliasOf}; remove the alias to claim it for this recipe"
+            )
+            return None
         desired = _desired_claim(claim, existing, pipeline_name, origin)
         # Resolving is unchanged: consumers get the instance both recipes emit. The
         # recipes' own tables already collide under it, which only they can fix.
