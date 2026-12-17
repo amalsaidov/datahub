@@ -261,7 +261,8 @@ the producing and consuming pipelines with the same CLI version to clear it.
   other recipe's tables resolve to the wrong instance. Fix the instance in the recipe that claimed
   first, or remove it: once it stops ingesting the server, the recipe with the right instance takes
   the claim over on its next run. Deleting a recipe without a last run leaves it on the claim;
-  `datahub platform-instance release <address> --pipeline <name>` takes it off.
+  `datahub platform-instance release <address> --pipeline <name>` takes it off. To pick the
+  right instance at once, write a manual claim (below).
 - **A recipe changes its `platform_instance` or `env`.** When that recipe is the only one on the
   claim, the claim follows it on its next run, and keeps resolving even if another recipe
   disagrees with it. When other recipes share the claim, it is listed as
