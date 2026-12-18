@@ -53,7 +53,7 @@ public class CachedPlatformInstanceRegistry implements PlatformInstanceRegistry 
           conflicts.put(
               key,
               SnapshotPlatformInstanceRegistry.describeConflict(
-                  claim.getInstance(), claim.getClaimedBy(), uses(claim)));
+                  claim.getInstance(), claim.getHolders(), uses(claim)));
           continue;
         }
         if (SnapshotPlatformInstanceRegistry.isWithdrawn(claim.getState(), claim.getInstance())) {
