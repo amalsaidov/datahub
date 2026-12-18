@@ -102,6 +102,9 @@ def test_a_conflicted_connection_is_raised_once_as_a_warning() -> None:
         source_report=source_report,
     )
 
+    # Tableau and LookML skip the registry when nothing can resolve; a claim that is
+    # off must still be looked up so the run can say why.
+    assert resolver.has_claims
     for label in ("orders view", "invoices view"):
         resolver.resolve("postgres", "pg.internal:5432", label=label)
 
@@ -244,6 +247,7 @@ def test_a_disputed_claim_that_still_resolves_says_so() -> None:
 def test_a_disputed_claim_that_overrides_config_still_says_so() -> None:
     key = make_connection_key("pg.internal:5432", platform="postgres")
     assert key is not None
+    source_report = SourceReport()
     resolver = PlatformInstanceResolver.from_snapshot(
         {
             "normalizerVersion": NORMALIZER_VERSION,
@@ -258,6 +262,7 @@ def test_a_disputed_claim_that_overrides_config_still_says_so() -> None:
             ],
         },
         registry_overrides_config=True,
+        source_report=source_report,
     )
 
     res = resolver.resolve(
@@ -266,6 +271,9 @@ def test_a_disputed_claim_that_overrides_config_still_says_so() -> None:
 
     assert res.instance == "billing_prod"
     assert resolver.report.resolved_disputed == 1
+    assert [n.title for n in source_report.infos] == [
+        "Platform instance resolved while recipes disagree"
+    ]
 
 
 def test_a_withdrawn_claim_resolves_like_no_claim() -> None:
