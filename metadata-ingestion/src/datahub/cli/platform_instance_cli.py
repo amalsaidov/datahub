@@ -916,6 +916,8 @@ def unclaim_command(address: str, platform: Optional[str]) -> None:
     """Remove the manual claim at ADDRESS.
 
     Recipes that use the claim's instance get it back as their own claim; recipes then
-    manage it as usual. Claims made by recipes are left alone: see `release`.
+    manage it as usual. If no recipe uses that instance, the claim is removed with the
+    recipes listed as disagreeing; the next recipe to run claims the server again.
+    Claims made by recipes are left alone: see `release`.
     """
     _run_write(lambda graph: unclaim_server(graph, address, platform))

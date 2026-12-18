@@ -352,7 +352,8 @@ datahub platform-instance claim pg.internal --platform postgres --instance order
 
 A manual claim outranks recipes and resolves even while they disagree. Recipes that reach the
 server stay listed on it, so `datahub platform-instance unclaim <address>` hands the claim back to
-those that use its instance. Use `--no-instance` to state that the server's datasets have no
+those that use its instance. If no recipe uses it, `unclaim` removes the claim, including the list
+of recipes that disagree, and the next recipe to run claims the server again. Use `--no-instance` to state that the server's datasets have no
 platform instance.
 
 ### Aliases: one server, several addresses

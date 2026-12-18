@@ -1497,7 +1497,8 @@ claim and resolves even when they disagree. `--no-instance` states that the serv
 no platform instance. Claiming a server a recipe already claimed keeps that recipe on the claim, as
 a claimant when it uses the same instance and as a conflict otherwise. A manual claim for another
 instance has to be removed first. `unclaim` removes a manual claim; the recipes that use its
-instance get it back as their own claim.
+instance get it back as their own claim. If none does, the claim is removed and the next recipe to
+run claims the server again.
 
 ```shell
 datahub platform-instance claim pg.internal --platform postgres --instance orders_prod --env PROD
