@@ -33,6 +33,7 @@ from datahub.metadata.schema_classes import (
     DataPlatformConnectionClaimOriginClass,
     DataPlatformConnectionClaimStateClass,
     DataPlatformConnectionConflictClass,
+    DataPlatformConnectionHolderClass,
     DataPlatformConnectionInfoClass,
     StatusClass,
 )
@@ -666,8 +667,11 @@ def _manual_claim(
     claim resolves either way, but `unclaim` hands the claim back to those pipelines."""
     claimed_by: List[str] = []
     conflicts: List[DataPlatformConnectionConflictClass] = []
-    fingerprints: List[str] = []
+    # The server each pipeline read moves with it, so handing the claim back with
+    # `unclaim` still tells a different server apart.
+    servers: Dict[str, List[str]] = {}
     if existing is not None:
+        servers = {h.pipeline: list(h.fingerprints) for h in existing.holders}
         same_instance = existing.instance == instance_urn
         for holder in existing.claimedBy:
             if same_instance:
@@ -675,18 +679,24 @@ def _manual_claim(
             else:
                 conflicts.append(
                     DataPlatformConnectionConflictClass(
-                        pipeline=holder, instance=existing.instance
+                        pipeline=holder,
+                        instance=existing.instance,
+                        fingerprints=sorted(servers.get(holder, [])),
                     )
                 )
         for conflict in existing.conflicts:
             if conflict.instance == instance_urn:
                 claimed_by.append(conflict.pipeline)
+                servers[conflict.pipeline] = list(conflict.fingerprints)
             else:
                 conflicts.append(conflict)
-        if same_instance:
-            fingerprints = list(existing.fingerprints)
-            if env is None:
-                env = existing.env
+        if same_instance and env is None:
+            env = existing.env
+    holders = [
+        DataPlatformConnectionHolderClass(pipeline=p, fingerprints=sorted(servers[p]))
+        for p in sorted(set(claimed_by))
+        if p in servers
+    ]
     return DataPlatformConnectionInfoClass(
         platform=key.platform_urn,
         connectionNamespace=key.namespace,
@@ -696,7 +706,8 @@ def _manual_claim(
         conflicts=conflicts,
         origin=DataPlatformConnectionClaimOriginClass.MANUAL,
         state=DataPlatformConnectionClaimStateClass.ACTIVE,
-        fingerprints=fingerprints,
+        fingerprints=sorted({fp for h in holders for fp in h.fingerprints}),
+        holders=holders,
         normalizerVersion=NORMALIZER_VERSION,
     )
 
@@ -841,6 +852,7 @@ def unclaim_server(graph: DataHubGraph, address: str, platform: Optional[str]) -
         origin=DataPlatformConnectionClaimOriginClass.CONNECTOR,
         state=DataPlatformConnectionClaimStateClass.ACTIVE,
         fingerprints=list(existing.fingerprints),
+        holders=list(existing.holders),
         normalizerVersion=existing.normalizerVersion,
     )
     mcp = MetadataChangeProposalWrapper(entityUrn=key.urn, aspect=handed_back)

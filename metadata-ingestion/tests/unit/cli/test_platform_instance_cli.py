@@ -19,6 +19,7 @@ from datahub.metadata.schema_classes import (
     DataPlatformConnectionClaimOriginClass,
     DataPlatformConnectionClaimStateClass,
     DataPlatformConnectionConflictClass,
+    DataPlatformConnectionHolderClass,
     DataPlatformConnectionInfoClass,
     StatusClass,
 )
@@ -615,6 +616,38 @@ def test_claim_for_another_instance_lists_the_recipes_as_conflicts() -> None:
         ("pipeline-a", _orders_prod())
     ]
     assert stored.fingerprints == []
+
+
+def _claimed_from_one_server() -> DataPlatformConnectionInfoClass:
+    claimed = _info(_SERVER, "orders_prod", claimed_by=["pipeline-a"])
+    claimed.holders = [
+        DataPlatformConnectionHolderClass(
+            pipeline="pipeline-a", fingerprints=["postgres:system:one"]
+        )
+    ]
+    claimed.fingerprints = ["postgres:system:one"]
+    return claimed
+
+
+def test_claim_and_unclaim_keep_the_server_each_recipe_read() -> None:
+    graph = _FakeGraph()
+    graph.add(_claimed_from_one_server())
+
+    assert _claim(graph, "claim", _SERVER, "--instance", "orders_prod").exit_code == 0
+    assert _claim(graph, "unclaim", _SERVER).exit_code == 0
+
+    handed_back = graph.stored[_key(_SERVER).urn]
+    assert [(h.pipeline, h.fingerprints) for h in handed_back.holders] == [
+        ("pipeline-a", ["postgres:system:one"])
+    ]
+
+    other = _FakeGraph()
+    other.add(_claimed_from_one_server())
+    assert _claim(other, "claim", _SERVER, "--no-instance").exit_code == 0
+    manual = other.stored[_key(_SERVER).urn]
+    assert [(c.pipeline, c.fingerprints) for c in manual.conflicts] == [
+        ("pipeline-a", ["postgres:system:one"])
+    ]
 
 
 def test_claim_refuses_to_replace_a_manual_claim_or_an_alias() -> None:
