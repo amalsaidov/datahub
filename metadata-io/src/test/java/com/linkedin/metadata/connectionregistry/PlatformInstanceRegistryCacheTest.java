@@ -337,6 +337,31 @@ public class PlatformInstanceRegistryCacheTest {
     assertTrue(resolved.get(1).isConflicted());
   }
 
+  @Test
+  public void testAnAliasOfADisputedClaimSaysWhoDisagreesWithoutListingThem() {
+    Urn disputed = connection('1');
+    List<PlatformInstanceRegistryCache.Conflict> conflicts =
+        List.of(new PlatformInstanceRegistryCache.Conflict("recipe_b", "prod_b"));
+    List<Claim> resolved =
+        PlatformInstanceRegistryCache.resolveAliases(
+            List.of(
+                claim(disputed, "snowflake", "prod_a", null).toBuilder()
+                    .claimedBy(List.of("recipe_a"))
+                    .conflictingPipelines(List.of("recipe_b"))
+                    .conflicts(conflicts)
+                    .disputed(true)
+                    .build(),
+                claim(connection('2'), "snowflake", null, disputed)));
+
+    Claim alias = resolved.get(1);
+    assertTrue(alias.isDisputed());
+    assertEquals(alias.getConflicts(), conflicts);
+    assertEquals(alias.getHolders(), List.of("recipe_a"));
+    // A recipe's own lookup must not find the alias: it would try to release it.
+    assertFalse(alias.isListing("recipe_a"));
+    assertFalse(alias.isListing("recipe_b"));
+  }
+
   private static Urn connection(char id) {
     return UrnUtils.getUrn("urn:li:dataPlatformConnection:" + String.valueOf(id).repeat(64));
   }

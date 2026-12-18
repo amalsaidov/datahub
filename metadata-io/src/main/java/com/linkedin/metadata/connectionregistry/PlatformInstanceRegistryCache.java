@@ -253,6 +253,9 @@ public class PlatformInstanceRegistryCache implements AutoCloseable {
               .env(target.getEnv())
               .state(target.getState())
               .conflicted(target.isConflicted())
+              .disputed(target.isDisputed())
+              .conflicts(target.getConflicts())
+              .aliasTargetClaimedBy(target.getClaimedBy())
               .build());
     }
     return List.copyOf(resolved);
@@ -400,6 +403,18 @@ public class PlatformInstanceRegistryCache implements AutoCloseable {
     }
 
     /** Whether the pipeline is listed on this claim, as a claimant or as a conflict. */
+    /**
+     * For an alias, the pipelines that hold its target's claim. Only describes the claim to
+     * consumers; it is kept apart from claimedBy so a pipeline's own lookup never lists an alias.
+     */
+    @Nullable List<String> aliasTargetClaimedBy;
+
+    /** Who holds the claim this connection resolves through: its target's for an alias. */
+    @Nonnull
+    public List<String> getHolders() {
+      return aliasTargetClaimedBy != null ? aliasTargetClaimedBy : claimedBy;
+    }
+
     public boolean isListing(@Nonnull String pipeline) {
       return claimedBy.contains(pipeline) || conflictingPipelines.contains(pipeline);
     }

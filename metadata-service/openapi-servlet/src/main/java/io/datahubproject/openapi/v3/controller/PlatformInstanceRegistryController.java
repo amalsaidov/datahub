@@ -322,7 +322,7 @@ public class PlatformInstanceRegistryController {
                     .platform(c.getPlatform())
                     .key(c.getKey())
                     .instance(c.getInstance())
-                    .claimedBy(c.getClaimedBy())
+                    .claimedBy(c.getHolders())
                     .conflicts(c.getConflicts())
                     .build())
         .toList();
